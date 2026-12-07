@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>世界リスク監視</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=IBM+Plex+Sans+JP:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top" id="top">
+  <div class="brand">
+    <h1>世界リスク監視</h1>
+    <p class="sub">災害・紛争・食糧・経済・宇宙天気・人道危機をリアルタイムで監視</p>
+  </div>
+  <div class="clocks">
+    <div><span class="lab">日本時間</span><b id="clk-jst">--:--:--</b></div>
+    <div><span class="lab">UTC</span><b id="clk-utc">--:--:--</b></div>
+    <div><span class="lab">最終更新</span><b id="last-upd">取得中…</b></div>
+    <button id="btn-refresh" type="button">今すぐ更新</button>
+  </div>
+</header>
+
+<main>
+  <section class="band overview" aria-label="総合リスク">
+    <div class="gauge-card">
+      <div class="fig gauge-fig"><svg id="gauge" role="img" aria-label="総合リスク指数"></svg></div>
+      <p class="gauge-note" id="gauge-note">データ取得中です。各データ源の状態は下部に表示されます。</p>
+    </div>
+    <div class="domains" id="domains"></div>
+  </section>
+
+  <section class="band ops" aria-label="地図とイベント">
+    <div class="map-wrap">
+      <div class="chips" id="layer-chips" role="group" aria-label="表示レイヤー"></div>
+      <div id="map" aria-label="世界地図"></div>
+      <div class="legend" id="legend"></div>
+    </div>
+    <aside class="feed-wrap">
+      <div class="feed-head">
+        <h2>最新イベント <span id="feed-count" class="muted"></span></h2>
+        <label class="jp-only"><input type="checkbox" id="jp-only"> 日本周辺のみ</label>
+      </div>
+      <input id="feed-q" type="search" placeholder="キーワードで絞り込み（例: Sudan, 台風）" aria-label="イベント検索">
+      <ol class="feed" id="feed"></ol>
+    </aside>
+  </section>
+
+  <section class="band markets" aria-label="市場">
+    <h2>市場・経済指標</h2>
+    <div class="tiles" id="tiles"></div>
+    <div class="tv-grid" id="tv-grid"></div>
+    <p class="muted small">株価指数・VIX・原油・金・米10年債・日経平均のチャートは TradingView の無料埋め込みです（ブラウザで直接表示）。</p>
+  </section>
+
+  <section class="band trends" aria-label="報道量の推移">
+    <h2>世界の報道量の推移（過去7日、GDELT）</h2>
+    <p class="muted small">関連キーワードを含むニュースが全報道に占める割合です。急上昇は事態悪化の初期サインになり得ます。</p>
+    <div class="trend-grid" id="trend-grid"></div>
+  </section>
+
+  <section class="band status" aria-label="データ源">
+    <h2>データ源の状態</h2>
+    <div class="scroll"><table class="stack" id="status-table">
+      <thead><tr><th>データ源</th><th>内容</th><th>状態</th><th class="num">件数</th><th>取得時刻</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+    <details class="formula">
+      <summary>リスク指数の計算方法</summary>
+      <ul>
+        <li><b>各分野（0〜100）</b>：イベントの深刻度（0〜1）を二乗し、上位N件を合計して飽和関数 100×(1−e<sup>−合計/k</sup>) で換算。報道量は「直近1/4期間の平均 ÷ 7日平均」の比率 r から (r−0.5)×66 で換算。両方ある分野は平均。</li>
+        <li><b>災害</b>：USGS地震（M4→0、M7.5→1、津波+0.1）、GDACS（赤0.9／橙0.6／緑0.25）、NASA EONET、ReliefWeb。上位25件、k=6。</li>
+        <li><b>紛争</b>：位置を特定できた紛争ニュース件数（k=25）と紛争報道量の比率。</li>
+        <li><b>食糧</b>：干ばつ等のイベント（上位10件、k=1.5）と食糧危機報道量。</li>
+        <li><b>経済・市場</b>：経済危機報道量と、BTC 24時間変動率×5 ＋ ドル円前日比×30。</li>
+        <li><b>宇宙天気</b>：最新Kp指数を (Kp−2)/7×100。Kp5以上は磁気嵐。</li>
+        <li><b>人道・感染症</b>：ReliefWebの疫病・複合危機（上位15件、k=2.5）と感染症報道量。</li>
+        <li><b>総合</b>：0.6×分野平均＋0.4×最大値。20未満 平常／40未満 注意／60未満 警戒／80未満 危険／それ以上 危機。</li>
+      </ul>
+      <p class="muted small">この指数は公開データの量と深刻度から機械的に算出した目安です。公式の警報ではありません。避難などの判断は必ず気象庁や自治体などの公式情報に従ってください。</p>
+    </details>
+    <details class="formula">
+      <summary>設定</summary>
+      <label class="set">ReliefWeb appname（承認済みのものがあれば入力）
+        <input id="rw-appname" type="text" autocomplete="off">
+      </label>
+    </details>
+  </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

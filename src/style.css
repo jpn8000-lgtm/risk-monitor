@@ -1,0 +1,108 @@
+/*
+VOICE: an operations-room console — calm, dense, serious; colour is reserved for danger.
+IDEA: a seismograph/radar wall: one big threat dial, a world plot of live blips, a ticker log.
+PICTURE: the semicircular threat gauge + the dark world map with pulsing severity blips.
+COLOUR and TYPE: graphite ground, bone-white ink; a 5-step signal ramp (green→red→magenta); Chakra Petch for figures, IBM Plex Sans JP for text.
+LAYOUT: gauge + domain meters; map 2/3 + feed 1/3; markets; trends; sources. Stacks under 900px.
+*/
+:root{color-scheme:dark;--bg:#0c0e11;--panel:#14181d;--line:#262c34;--ink:#e9e6df;--mute:#8d949e;
+--l0:#2fbf71;--l1:#e6c229;--l2:#f08a24;--l3:#e5383b;--l4:#d6247f;
+--c-disaster:#f08a24;--c-conflict:#ff3b4e;--c-food:#e6c229;--c-humanitarian:#a970ff;--c-space:#3fb8ff;--c-economy:#4fd1a5}
+:root[data-theme=light]{color-scheme:light;--bg:#f2f0eb;--panel:#ffffff;--line:#dcd8cf;--ink:#16191d;--mute:#5f6670}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "IBM Plex Sans JP",system-ui,sans-serif;overflow-x:clip}
+h1,h2{margin:0;font-weight:700;line-height:1.1}
+h2{font-size:18px;margin-bottom:12px}
+.band{padding:clamp(14px,2vw,24px) max(2.5vw,12px)}
+.muted{color:var(--mute)}.small{font-size:13px}
+.num,.fig-num{font-family:"Chakra Petch",monospace;font-variant-numeric:tabular-nums}
+button,input[type=search],input[type=text]{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px}
+button{min-height:44px;padding:0 16px;cursor:pointer;font-weight:500}
+button:hover{border-color:var(--mute)}
+:focus-visible{outline:2px solid var(--c-space);outline-offset:2px}
+
+.top{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;padding:14px max(2.5vw,12px);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:1000;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(6px)}
+.top h1{font-size:clamp(22px,3vw,32px)}
+.sub{margin:4px 0 0;color:var(--mute);font-size:13px}
+.clocks{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center}
+.clocks div{display:flex;flex-direction:column}
+.clocks .lab{font-size:12px;color:var(--mute)}
+.clocks b{font:700 18px "Chakra Petch",monospace;white-space:nowrap}
+.top.alarm{animation:alarm 1s ease-in-out 6}
+@keyframes alarm{50%{background:color-mix(in srgb,var(--l3) 35%,var(--bg))}}
+
+.overview{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:16px}
+.gauge-card,.domain,.map-wrap,.feed-wrap,.tile,.trend{background:var(--panel);border:1px solid var(--line);border-radius:10px}
+.gauge-card{padding:14px}
+.fig{position:relative}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.gauge-fig{height:clamp(200px,24vw,280px)}
+.gauge-note{margin:6px 0 0;font-size:13px;color:var(--mute)}
+.domains{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.domain{padding:14px;display:flex;flex-direction:column;gap:8px}
+.domain .hd{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.domain .name{font-weight:700}
+.domain .val{font:700 34px/1 "Chakra Petch",monospace}
+.domain .lvl{font-size:13px;font-weight:700}
+.bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;border-radius:4px;transition:width .8s ease}
+.domain .why{font-size:13px;color:var(--mute);margin:0}
+
+.ops{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:16px}
+.map-wrap{padding:10px;display:flex;flex-direction:column;gap:8px}
+#map{height:clamp(360px,62vh,640px);border-radius:8px;background:#0a0c0f}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{min-height:36px;padding:0 12px;border-radius:18px;display:inline-flex;align-items:center;gap:6px;font-size:14px}
+.chip[aria-pressed=false]{opacity:.45}
+.dot{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mute)}
+.feed-wrap{padding:12px;display:flex;flex-direction:column;gap:8px;max-height:calc(clamp(360px,62vh,640px) + 110px)}
+.feed-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.feed-head h2{margin:0}
+.jp-only{font-size:14px;display:flex;gap:6px;align-items:center;min-height:36px}
+#feed-q{min-height:44px;padding:0 12px;font-size:16px;width:100%}
+.feed{list-style:none;margin:0;padding:0;overflow-y:auto;flex:1}
+.feed li{display:grid;grid-template-columns:10px minmax(0,1fr);gap:10px;padding:10px 6px;border-top:1px solid var(--line);cursor:pointer}
+.feed li:hover,.feed li:focus-visible{background:color-mix(in srgb,var(--ink) 6%,transparent)}
+.feed .dot{margin-top:6px}
+.feed .t{font-size:14px;overflow-wrap:anywhere}
+.feed .m{font-size:12px;color:var(--mute);display:flex;flex-wrap:wrap;gap:4px 10px}
+.badge{font-size:11px;padding:1px 6px;border-radius:4px;background:var(--l3);color:#fff;font-weight:700}
+.badge.jp{background:var(--c-space)}
+.empty{padding:20px 6px;color:var(--mute)}
+
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.tile{padding:12px}
+.tile .lab{font-size:13px;color:var(--mute)}
+.tile .v{font:700 26px/1.2 "Chakra Petch",monospace;white-space:nowrap}
+.tile .ch{font:500 14px "Chakra Petch",monospace;white-space:nowrap}
+.up{color:var(--l0)}.dn{color:var(--l3)}
+.spark{height:36px;margin-top:6px}
+.tv-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.tv{height:170px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--panel)}
+.trend-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.trend{padding:12px}
+.trend .fig{height:90px;margin-top:6px}
+
+.status table{width:100%;border-collapse:collapse;font-size:14px}
+.status th,.status td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+.status .num{text-align:right}
+.st-ok{color:var(--l0);font-weight:700}.st-err{color:var(--l3);font-weight:700}.st-wait{color:var(--mute)}
+.formula{margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+.formula summary{cursor:pointer;font-weight:700;min-height:32px;display:flex;align-items:center}
+.formula li{margin:6px 0}
+.set{display:flex;flex-direction:column;gap:6px;max-width:420px;font-size:14px}
+.set input{min-height:44px;padding:0 10px;font-size:16px}
+.scroll{overflow-x:auto}
+
+/* Leaflet */
+.leaflet-container{font:inherit;background:#0a0c0f}
+.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--panel);color:var(--ink)}
+.leaflet-popup-content a{color:var(--c-space)}
+.pulse-ring{border-radius:50%;border:2px solid currentColor;animation:ring 1.8s ease-out infinite}
+@keyframes ring{0%{transform:scale(.4);opacity:1}100%{transform:scale(1.6);opacity:0}}
+@media (prefers-reduced-motion:reduce){.pulse-ring,.top.alarm{animation:none}.bar i{transition:none}}
+
+@media (max-width:1100px){.domains{grid-template-columns:repeat(2,minmax(0,1fr))}.tiles,.tv-grid,.trend-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:900px){.overview,.ops{grid-template-columns:minmax(0,1fr)}.feed-wrap{max-height:520px}.top{position:static}}
+@media (max-width:600px){.domains{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.domain .val{font-size:26px}.tiles,.tv-grid,.trend-grid{grid-template-columns:minmax(0,1fr)}
+.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6.5em}.stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;color:var(--mute)}.status .num{text-align:left}}

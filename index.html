@@ -1,0 +1,801 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>世界リスク監視</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0c0e11">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=IBM+Plex+Sans+JP:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+/*
+VOICE: an operations-room console — calm, dense, serious; colour is reserved for danger.
+IDEA: a seismograph/radar wall: one big threat dial, a world plot of live blips, a ticker log.
+PICTURE: the semicircular threat gauge + the dark world map with pulsing severity blips.
+COLOUR and TYPE: graphite ground, bone-white ink; a 5-step signal ramp (green→red→magenta); Chakra Petch for figures, IBM Plex Sans JP for text.
+LAYOUT: gauge + domain meters; map 2/3 + feed 1/3; markets; trends; sources. Stacks under 900px.
+*/
+:root{color-scheme:dark;--bg:#0c0e11;--panel:#14181d;--line:#262c34;--ink:#e9e6df;--mute:#8d949e;
+--l0:#2fbf71;--l1:#e6c229;--l2:#f08a24;--l3:#e5383b;--l4:#d6247f;
+--c-disaster:#f08a24;--c-conflict:#ff3b4e;--c-food:#e6c229;--c-humanitarian:#a970ff;--c-space:#3fb8ff;--c-economy:#4fd1a5}
+:root[data-theme=light]{color-scheme:light;--bg:#f2f0eb;--panel:#ffffff;--line:#dcd8cf;--ink:#16191d;--mute:#5f6670}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "IBM Plex Sans JP",system-ui,sans-serif;overflow-x:clip}
+h1,h2{margin:0;font-weight:700;line-height:1.1}
+h2{font-size:18px;margin-bottom:12px}
+.band{padding:clamp(14px,2vw,24px) max(2.5vw,12px)}
+.muted{color:var(--mute)}.small{font-size:13px}
+.num,.fig-num{font-family:"Chakra Petch",monospace;font-variant-numeric:tabular-nums}
+button,input[type=search],input[type=text]{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px}
+button{min-height:44px;padding:0 16px;cursor:pointer;font-weight:500}
+button:hover{border-color:var(--mute)}
+:focus-visible{outline:2px solid var(--c-space);outline-offset:2px}
+
+.top{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;padding:14px max(2.5vw,12px);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:1000;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(6px)}
+.top h1{font-size:clamp(22px,3vw,32px)}
+.sub{margin:4px 0 0;color:var(--mute);font-size:13px}
+.clocks{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center}
+.clocks div{display:flex;flex-direction:column}
+.clocks .lab{font-size:12px;color:var(--mute)}
+.clocks b{font:700 18px "Chakra Petch",monospace;white-space:nowrap}
+.top.alarm{animation:alarm 1s ease-in-out 6}
+@keyframes alarm{50%{background:color-mix(in srgb,var(--l3) 35%,var(--bg))}}
+
+.overview{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:16px}
+.gauge-card,.domain,.map-wrap,.feed-wrap,.tile,.trend{background:var(--panel);border:1px solid var(--line);border-radius:10px}
+.gauge-card{padding:14px}
+.fig{position:relative}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.gauge-fig{height:clamp(200px,24vw,280px)}
+.gauge-note{margin:6px 0 0;font-size:13px;color:var(--mute)}
+.domains{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.domain{padding:14px;display:flex;flex-direction:column;gap:8px}
+.domain .hd{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.domain .name{font-weight:700}
+.domain .val{font:700 34px/1 "Chakra Petch",monospace}
+.domain .lvl{font-size:13px;font-weight:700}
+.bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;border-radius:4px;transition:width .8s ease}
+.domain .why{font-size:13px;color:var(--mute);margin:0}
+
+.ops{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:16px}
+.map-wrap{padding:10px;display:flex;flex-direction:column;gap:8px}
+#map{height:clamp(360px,62vh,640px);border-radius:8px;background:#0a0c0f}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{min-height:36px;padding:0 12px;border-radius:18px;display:inline-flex;align-items:center;gap:6px;font-size:14px}
+.chip[aria-pressed=false]{opacity:.45}
+.dot{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mute)}
+.feed-wrap{padding:12px;display:flex;flex-direction:column;gap:8px;max-height:calc(clamp(360px,62vh,640px) + 110px)}
+.feed-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.feed-head h2{margin:0}
+.jp-only{font-size:14px;display:flex;gap:6px;align-items:center;min-height:36px}
+#feed-q{min-height:44px;padding:0 12px;font-size:16px;width:100%}
+.feed{list-style:none;margin:0;padding:0;overflow-y:auto;flex:1}
+.feed li{display:grid;grid-template-columns:10px minmax(0,1fr);gap:10px;padding:10px 6px;border-top:1px solid var(--line);cursor:pointer}
+.feed li:hover,.feed li:focus-visible{background:color-mix(in srgb,var(--ink) 6%,transparent)}
+.feed .dot{margin-top:6px}
+.feed .t{font-size:14px;overflow-wrap:anywhere}
+.feed .m{font-size:12px;color:var(--mute);display:flex;flex-wrap:wrap;gap:4px 10px}
+.badge{font-size:11px;padding:1px 6px;border-radius:4px;background:var(--l3);color:#fff;font-weight:700}
+.badge.jp{background:var(--c-space)}
+.empty{padding:20px 6px;color:var(--mute)}
+
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.tile{padding:12px}
+.tile .lab{font-size:13px;color:var(--mute)}
+.tile .v{font:700 26px/1.2 "Chakra Petch",monospace;white-space:nowrap}
+.tile .ch{font:500 14px "Chakra Petch",monospace;white-space:nowrap}
+.up{color:var(--l0)}.dn{color:var(--l3)}
+.spark{height:36px;margin-top:6px}
+.tv-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.tv{height:170px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--panel)}
+.trend-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.trend{padding:12px}
+.trend .fig{height:90px;margin-top:6px}
+
+.status table{width:100%;border-collapse:collapse;font-size:14px}
+.status th,.status td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+.status .num{text-align:right}
+.st-ok{color:var(--l0);font-weight:700}.st-err{color:var(--l3);font-weight:700}.st-wait{color:var(--mute)}
+.formula{margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+.formula summary{cursor:pointer;font-weight:700;min-height:32px;display:flex;align-items:center}
+.formula li{margin:6px 0}
+.set{display:flex;flex-direction:column;gap:6px;max-width:420px;font-size:14px}
+.set input{min-height:44px;padding:0 10px;font-size:16px}
+.scroll{overflow-x:auto}
+
+/* Leaflet */
+.leaflet-container{font:inherit;background:#0a0c0f}
+.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--panel);color:var(--ink)}
+.leaflet-popup-content a{color:var(--c-space)}
+.pulse-ring{border-radius:50%;border:2px solid currentColor;animation:ring 1.8s ease-out infinite}
+@keyframes ring{0%{transform:scale(.4);opacity:1}100%{transform:scale(1.6);opacity:0}}
+@media (prefers-reduced-motion:reduce){.pulse-ring,.top.alarm{animation:none}.bar i{transition:none}}
+
+@media (max-width:1100px){.domains{grid-template-columns:repeat(2,minmax(0,1fr))}.tiles,.tv-grid,.trend-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:900px){.overview,.ops{grid-template-columns:minmax(0,1fr)}.feed-wrap{max-height:520px}.top{position:static}}
+@media (max-width:600px){.domains{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.domain .val{font-size:26px}.tiles,.tv-grid,.trend-grid{grid-template-columns:minmax(0,1fr)}
+.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6.5em}.stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;color:var(--mute)}.status .num{text-align:left}}
+
+</style>
+</head>
+<body>
+<header class="top" id="top">
+  <div class="brand">
+    <h1>世界リスク監視</h1>
+    <p class="sub">災害・紛争・食糧・経済・宇宙天気・人道危機をリアルタイムで監視</p>
+  </div>
+  <div class="clocks">
+    <div><span class="lab">日本時間</span><b id="clk-jst">--:--:--</b></div>
+    <div><span class="lab">UTC</span><b id="clk-utc">--:--:--</b></div>
+    <div><span class="lab">最終更新</span><b id="last-upd">取得中…</b></div>
+    <button id="btn-refresh" type="button">今すぐ更新</button>
+  </div>
+</header>
+
+<main>
+  <section class="band overview" aria-label="総合リスク">
+    <div class="gauge-card">
+      <div class="fig gauge-fig"><svg id="gauge" role="img" aria-label="総合リスク指数"></svg></div>
+      <p class="gauge-note" id="gauge-note">データ取得中です。各データ源の状態は下部に表示されます。</p>
+    </div>
+    <div class="domains" id="domains"></div>
+  </section>
+
+  <section class="band ops" aria-label="地図とイベント">
+    <div class="map-wrap">
+      <div class="chips" id="layer-chips" role="group" aria-label="表示レイヤー"></div>
+      <div id="map" aria-label="世界地図"></div>
+      <div class="legend" id="legend"></div>
+    </div>
+    <aside class="feed-wrap">
+      <div class="feed-head">
+        <h2>最新イベント <span id="feed-count" class="muted"></span></h2>
+        <label class="jp-only"><input type="checkbox" id="jp-only"> 日本周辺のみ</label>
+      </div>
+      <input id="feed-q" type="search" placeholder="キーワードで絞り込み（例: Sudan, 台風）" aria-label="イベント検索">
+      <ol class="feed" id="feed"></ol>
+    </aside>
+  </section>
+
+  <section class="band markets" aria-label="市場">
+    <h2>市場・経済指標</h2>
+    <div class="tiles" id="tiles"></div>
+    <div class="tv-grid" id="tv-grid"></div>
+    <p class="muted small">株価指数・VIX・原油・金・米10年債・日経平均のチャートは TradingView の無料埋め込みです（ブラウザで直接表示）。</p>
+  </section>
+
+  <section class="band trends" aria-label="報道量の推移">
+    <h2>世界の報道量の推移（過去7日、GDELT）</h2>
+    <p class="muted small">関連キーワードを含むニュースが全報道に占める割合です。急上昇は事態悪化の初期サインになり得ます。</p>
+    <div class="trend-grid" id="trend-grid"></div>
+  </section>
+
+  <section class="band status" aria-label="データ源">
+    <h2>データ源の状態</h2>
+    <div class="scroll"><table class="stack" id="status-table">
+      <thead><tr><th>データ源</th><th>内容</th><th>状態</th><th class="num">件数</th><th>取得時刻</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+    <details class="formula">
+      <summary>リスク指数の計算方法</summary>
+      <ul>
+        <li><b>各分野（0〜100）</b>：イベントの深刻度（0〜1）を二乗し、上位N件を合計して飽和関数 100×(1−e<sup>−合計/k</sup>) で換算。報道量は「直近1/4期間の平均 ÷ 7日平均」の比率 r から (r−0.5)×66 で換算。両方ある分野は平均。</li>
+        <li><b>災害</b>：USGS地震（M4→0、M7.5→1、津波+0.1）、GDACS（赤0.9／橙0.6／緑0.25）、NASA EONET、ReliefWeb。上位25件、k=6。</li>
+        <li><b>紛争</b>：位置を特定できた紛争ニュース件数（k=25）と紛争報道量の比率。</li>
+        <li><b>食糧</b>：干ばつ等のイベント（上位10件、k=1.5）と食糧危機報道量。</li>
+        <li><b>経済・市場</b>：経済危機報道量と、BTC 24時間変動率×5 ＋ ドル円前日比×30。</li>
+        <li><b>宇宙天気</b>：最新Kp指数を (Kp−2)/7×100。Kp5以上は磁気嵐。</li>
+        <li><b>人道・感染症</b>：ReliefWebの疫病・複合危機（上位15件、k=2.5）と感染症報道量。</li>
+        <li><b>総合</b>：0.6×分野平均＋0.4×最大値。20未満 平常／40未満 注意／60未満 警戒／80未満 危険／それ以上 危機。</li>
+      </ul>
+      <p class="muted small">この指数は公開データの量と深刻度から機械的に算出した目安です。公式の警報ではありません。避難などの判断は必ず気象庁や自治体などの公式情報に従ってください。</p>
+    </details>
+    <details class="formula">
+      <summary>設定</summary>
+      <label class="set">ReliefWeb appname（承認済みのものがあれば入力）
+        <input id="rw-appname" type="text" autocomplete="off">
+      </label>
+    </details>
+  </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+/* Global Risk Monitor — pure parsers and scoring (no DOM, no network). */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.RiskCore = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const clamp = (x, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, x));
+  const sat = (s, k) => 100 * (1 - Math.exp(-s / k));
+  const num = (v) => (typeof v === 'number' && isFinite(v) ? v : (v != null && v !== '' && isFinite(+v) ? +v : null));
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  // [english name, japanese name, lat, lon, ...extra aliases]
+  const COUNTRIES = [
+    ['Ukraine', 'ウクライナ', 49, 32, 'Kyiv', 'Kiev', 'Kharkiv', 'Odesa', 'Donbas', 'Zaporizhzhia'],
+    ['Russia', 'ロシア', 56, 38, 'Moscow', 'Kremlin', 'Kursk', 'Belgorod'],
+    ['Israel', 'イスラエル', 31.5, 34.9, 'Tel Aviv', 'Jerusalem', 'IDF'],
+    ['Palestine', 'パレスチナ', 31.4, 34.4, 'Gaza', 'West Bank', 'Hamas', 'Rafah'],
+    ['Lebanon', 'レバノン', 33.9, 35.7, 'Beirut', 'Hezbollah'],
+    ['Syria', 'シリア', 35, 38.5, 'Damascus', 'Aleppo'],
+    ['Iran', 'イラン', 32.4, 53.7, 'Tehran'],
+    ['Iraq', 'イラク', 33.2, 43.7, 'Baghdad'],
+    ['Yemen', 'イエメン', 15.5, 48, 'Houthi', 'Houthis', 'Sanaa', 'Red Sea'],
+    ['Saudi Arabia', 'サウジアラビア', 24, 45, 'Riyadh'],
+    ['South Sudan', '南スーダン', 7.3, 30, 'Juba'],
+    ['Sudan', 'スーダン', 15.5, 30.5, 'Khartoum', 'Darfur', 'El Fasher', 'RSF'],
+    ['Myanmar', 'ミャンマー', 21, 96, 'Burma', 'Rakhine'],
+    ['Afghanistan', 'アフガニスタン', 34, 66, 'Kabul', 'Taliban'],
+    ['Pakistan', 'パキスタン', 30, 70, 'Islamabad', 'Karachi'],
+    ['India', 'インド', 22, 79, 'New Delhi', 'Kashmir'],
+    ['China', '中国', 35, 104, 'Beijing', 'PLA'],
+    ['Taiwan', '台湾', 23.7, 121, 'Taipei', 'Taiwan Strait'],
+    ['North Korea', '北朝鮮', 40, 127, 'Pyongyang'],
+    ['South Korea', '韓国', 36.5, 128, 'Seoul'],
+    ['Japan', '日本', 36, 138, 'Tokyo'],
+    ['Philippines', 'フィリピン', 12.8, 122, 'Manila', 'South China Sea'],
+    ['Venezuela', 'ベネズエラ', 7, -66, 'Caracas'],
+    ['Colombia', 'コロンビア', 4.6, -74, 'Bogota'],
+    ['Mexico', 'メキシコ', 23.6, -102, 'cartel'],
+    ['Haiti', 'ハイチ', 19, -72.3, 'Port-au-Prince'],
+    ['DR Congo', 'コンゴ民主共和国', -2.9, 23.6, 'Congo', 'Goma', 'Kinshasa', 'M23'],
+    ['Somalia', 'ソマリア', 5, 46, 'Mogadishu', 'al-Shabaab', 'Al Shabaab'],
+    ['Ethiopia', 'エチオピア', 9, 39.5, 'Tigray', 'Amhara', 'Addis Ababa'],
+    ['Libya', 'リビア', 27, 17, 'Tripoli', 'Benghazi'],
+    ['Mali', 'マリ', 17.5, -4, 'Bamako'],
+    ['Burkina Faso', 'ブルキナファソ', 12.3, -1.6, 'Ouagadougou'],
+    ['Niger', 'ニジェール', 17.6, 8, 'Niamey'],
+    ['Nigeria', 'ナイジェリア', 9, 8, 'Abuja', 'Boko Haram', 'Lagos'],
+    ['Chad', 'チャド', 15.4, 18.7, "N'Djamena"],
+    ['Cameroon', 'カメルーン', 6, 12.3],
+    ['Mozambique', 'モザンビーク', -18, 35, 'Cabo Delgado'],
+    ['Central African Republic', '中央アフリカ', 6.6, 20.9, 'Bangui'],
+    ['Egypt', 'エジプト', 26.8, 30.8, 'Cairo', 'Suez'],
+    ['Turkey', 'トルコ', 39, 35, 'Ankara', 'Istanbul', 'Turkiye'],
+    ['Armenia', 'アルメニア', 40, 45, 'Yerevan'],
+    ['Azerbaijan', 'アゼルバイジャン', 40.3, 47.6, 'Baku'],
+    ['Serbia', 'セルビア', 44, 20.9, 'Belgrade'],
+    ['Kosovo', 'コソボ', 42.6, 20.9],
+    ['Poland', 'ポーランド', 52, 19, 'Warsaw'],
+    ['Belarus', 'ベラルーシ', 53.7, 28, 'Minsk'],
+    ['Moldova', 'モルドバ', 47.2, 28.5, 'Transnistria'],
+    ['Baltics', 'バルト三国', 56.8, 24.5, 'Lithuania', 'Latvia', 'Estonia'],
+    ['United States', '米国', 39, -98, 'Pentagon', 'Washington', 'U.S.', 'US military'],
+    ['United Kingdom', '英国', 54, -2, 'London', 'Britain', 'UK'],
+    ['France', 'フランス', 46.5, 2.5, 'Paris'],
+    ['Germany', 'ドイツ', 51, 10, 'Berlin'],
+    ['Bangladesh', 'バングラデシュ', 23.7, 90.3, 'Dhaka'],
+    ['Thailand', 'タイ', 15, 101, 'Bangkok'],
+    ['Cambodia', 'カンボジア', 12.5, 105, 'Phnom Penh'],
+    ['Indonesia', 'インドネシア', -2.5, 118, 'Jakarta', 'Papua'],
+    ['Ecuador', 'エクアドル', -1.5, -78, 'Quito'],
+    ['Cuba', 'キューバ', 21.5, -79.5, 'Havana'],
+    ['Kenya', 'ケニア', 0.2, 37.9, 'Nairobi'],
+    ['Uganda', 'ウガンダ', 1.4, 32.3, 'Kampala'],
+    ['Rwanda', 'ルワンダ', -2, 29.9, 'Kigali'],
+    ['Burundi', 'ブルンジ', -3.4, 29.9],
+    ['Algeria', 'アルジェリア', 28, 2.6, 'Algiers'],
+    ['Jordan', 'ヨルダン', 31.2, 36.5, 'Amman'],
+    ['Qatar', 'カタール', 25.3, 51.2, 'Doha'],
+    ['Greenland', 'グリーンランド', 72, -40],
+    ['Panama', 'パナマ', 8.5, -80, 'Panama Canal'],
+    ['Guyana', 'ガイアナ', 5, -59, 'Essequibo'],
+  ];
+  const ALIASES = [];
+  for (const c of COUNTRIES) {
+    const [name, jp, lat, lon, ...extra] = c;
+    for (const a of [name, ...extra]) {
+      const s = a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      ALIASES.push({ re: new RegExp('(^|[^A-Za-z])' + s + '(?![A-Za-z])', /^[A-Z.]+$/.test(a) ? '' : 'i'), len: a.length, c: { name, jp, lat, lon } });
+    }
+  }
+  ALIASES.sort((a, b) => b.len - a.len);
+
+  function geocodeTitle(title) {
+    if (!title) return null;
+    for (const a of ALIASES) if (a.re.test(title)) return a.c;
+    return null;
+  }
+
+  const ev = (o) => Object.assign({ id: '', src: '', cat: 'disaster', title: '', lat: null, lon: null, time: 0, sev: 0.2, url: '', place: '', kind: '' }, o);
+
+  function parseUSGS(j) {
+    return ((j && j.features) || []).map((f) => {
+      const p = f.properties || {}, g = (f.geometry && f.geometry.coordinates) || [];
+      const mag = num(p.mag) || 0;
+      const sev = clamp((mag - 4) / 3.5 + (p.tsunami ? 0.1 : 0), 0, 1);
+      return ev({ id: 'usgs:' + f.id, src: 'USGS', cat: 'disaster', kind: '地震', title: `M${mag.toFixed(1)} 地震 — ${p.place || ''}`,
+        lat: num(g[1]), lon: num(g[0]), time: num(p.time) || 0, sev, url: p.url || '', place: p.place || '' });
+    });
+  }
+
+  const GDACS_KIND = { EQ: '地震', TC: '熱帯低気圧', FL: '洪水', VO: '火山', DR: '干ばつ', WF: '山火事', TS: '津波' };
+  const ALERT_SEV = { red: 0.9, orange: 0.6, green: 0.25 };
+  function parseGDACS(j) {
+    const out = [];
+    for (const f of (j && j.features) || []) {
+      if (!f.geometry || f.geometry.type !== 'Point') continue;
+      const p = f.properties || {}, g = f.geometry.coordinates || [];
+      const t = p.eventtype || '';
+      out.push(ev({ id: 'gdacs:' + t + p.eventid, src: 'GDACS', cat: t === 'DR' ? 'food' : 'disaster', kind: GDACS_KIND[t] || t,
+        title: `${GDACS_KIND[t] || t}［${p.alertlevel || '?'}］${p.name || p.eventname || ''}`,
+        lat: num(g[1]), lon: num(g[0]), time: Date.parse(p.fromdate) || 0,
+        sev: ALERT_SEV[String(p.alertlevel || '').toLowerCase()] || 0.25,
+        url: (p.url && p.url.report) || '', place: p.country || '' }));
+    }
+    return out;
+  }
+
+  const EONET = { wildfires: ['山火事', 0.3], volcanoes: ['火山', 0.5], severeStorms: ['暴風雨', 0.5], floods: ['洪水', 0.45],
+    earthquakes: ['地震', 0.4], landslides: ['地すべり', 0.4], drought: ['干ばつ', 0.5], dustHaze: ['砂塵', 0.15],
+    seaLakeIce: ['海氷', 0.1], snow: ['大雪', 0.25], tempExtremes: ['異常気温', 0.35], manmade: ['人為災害', 0.4], waterColor: ['水質', 0.1] };
+  function parseEONET(j) {
+    const out = [];
+    for (const e of (j && j.events) || []) {
+      const cid = (e.categories && e.categories[0] && e.categories[0].id) || '';
+      const [kind, sev] = EONET[cid] || ['自然現象', 0.2];
+      const pts = (e.geometry || []).filter((g) => g.type === 'Point');
+      const last = pts[pts.length - 1];
+      out.push(ev({ id: 'eonet:' + e.id, src: 'NASA EONET', cat: cid === 'drought' ? 'food' : 'disaster', kind,
+        title: `${kind} — ${e.title || ''}`, lat: last ? num(last.coordinates[1]) : null, lon: last ? num(last.coordinates[0]) : null,
+        time: last ? Date.parse(last.date) || 0 : 0, sev, url: e.link || '' }));
+    }
+    return out;
+  }
+
+  function parseReliefWeb(j) {
+    return ((j && j.data) || []).map((d) => {
+      const f = d.fields || {};
+      const type = (f.primary_type && f.primary_type.name) || (f.type && f.type[0] && f.type[0].name) || '';
+      const pc = f.primary_country || (f.country && f.country[0]) || {};
+      const loc = pc.location || {};
+      const cat = /epidemic|complex/i.test(type) ? 'humanitarian' : /drought|insect|food/i.test(type) ? 'food' : 'disaster';
+      let sev = f.status === 'alert' ? 0.7 : f.status === 'ongoing' ? 0.5 : 0.4;
+      if (/epidemic/i.test(type)) sev = Math.max(sev, 0.6);
+      return ev({ id: 'rw:' + d.id, src: 'ReliefWeb', cat, kind: type || '人道危機', title: f.name || '',
+        lat: num(loc.lat), lon: num(loc.lon), time: Date.parse(f.date && (f.date.event || f.date.created)) || 0,
+        sev, url: f.url || '', place: pc.name || '' });
+    });
+  }
+
+  function parseGdeltDate(s) {
+    const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(s || '');
+    return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : 0;
+  }
+
+  function parseGDELTArticles(j, cat) {
+    const seen = new Set(), out = [];
+    for (const a of (j && j.articles) || []) {
+      if (!a.url || seen.has(a.url)) continue;
+      seen.add(a.url);
+      const c = geocodeTitle(a.title);
+      out.push(ev({ id: 'gdelt:' + a.url, src: 'GDELT', cat: cat || 'conflict', kind: 'ニュース', title: a.title || '',
+        lat: c ? c.lat + (Math.random() - 0.5) * 1.5 : null, lon: c ? c.lon + (Math.random() - 0.5) * 1.5 : null,
+        time: parseGdeltDate(a.seendate), sev: 0.45, url: a.url, place: c ? c.name : '', placeJp: c ? c.jp : '' }));
+    }
+    return out;
+  }
+
+  function parseGDELTTimeline(j) {
+    const data = (j && j.timeline && j.timeline[0] && j.timeline[0].data) || [];
+    const series = data.map((d) => (num(d.norm) ? num(d.value) / num(d.norm) : num(d.value) || 0));
+    if (!series.length) return { ratio: null, series: [] };
+    const avg = (a) => a.reduce((s, x) => s + x, 0) / (a.length || 1);
+    const all = avg(series), recent = avg(series.slice(-Math.max(1, Math.floor(series.length / 4))));
+    return { ratio: all > 0 ? recent / all : null, series };
+  }
+
+  function parseKp(j) {
+    if (!Array.isArray(j) || !j.length) return { kp: null, series: [] };
+    let series;
+    if (Array.isArray(j[0])) series = j.slice(1).map((r) => num(r[1])).filter((v) => v != null);
+    else series = j.map((r) => num(r.estimated_kp) != null ? num(r.estimated_kp) : num(r.kp_index != null ? r.kp_index : r.Kp)).filter((v) => v != null);
+    return { kp: series.length ? series[series.length - 1] : null, series };
+  }
+
+  const volScore = (r) => (r == null ? null : clamp((r - 0.5) * 66));
+  function mix(parts) {
+    const v = parts.filter((x) => x != null);
+    return v.length ? Math.round(v.reduce((s, x) => s + x, 0) / v.length) : null;
+  }
+
+  function scoreDomains(state) {
+    const evs = state.events || [], r = state.ratios || {}, m = state.markets || {};
+    // sum of squared severities of the N most severe events: many minor events cannot saturate a domain
+    const sum = (cat, n) => evs.filter((e) => e.cat === cat).map((e) => (e.sev || 0) ** 2)
+      .sort((a, b) => b - a).slice(0, n).reduce((s, x) => s + x, 0);
+    const conflictGeo = evs.filter((e) => e.cat === 'conflict' && e.lat != null).length;
+    const mk = [m.btcChg, m.jpyChg].some((x) => x != null) ? clamp(Math.abs(m.btcChg || 0) * 5 + Math.abs(m.jpyChg || 0) * 30) : null;
+    return {
+      disaster: Math.round(sat(sum('disaster', 25), 6)),
+      conflict: mix([sat(conflictGeo, 25), volScore(r.conflict)]),
+      food: mix([sat(sum('food', 10), 1.5), volScore(r.food)]),
+      economy: mix([volScore(r.economy), mk]),
+      space: state.kp == null ? null : Math.round(clamp(((state.kp - 2) / 7) * 100)),
+      humanitarian: mix([sat(sum('humanitarian', 15), 2.5), volScore(r.health)]),
+    };
+  }
+
+  const LEVELS = ['平常', '注意', '警戒', '危険', '危機'];
+  function composite(scores) {
+    const v = Object.values(scores).filter((x) => x != null);
+    if (!v.length) return { score: null, level: 0, label: '—' };
+    const mean = v.reduce((s, x) => s + x, 0) / v.length;
+    const score = Math.round(0.6 * mean + 0.4 * Math.max(...v));
+    const level = score < 20 ? 0 : score < 40 ? 1 : score < 60 ? 2 : score < 80 ? 3 : 4;
+    return { score, level, label: LEVELS[level] };
+  }
+
+  return { esc, clamp, geocodeTitle, parseUSGS, parseGDACS, parseEONET, parseReliefWeb, parseGDELTArticles,
+    parseGDELTTimeline, parseKp, scoreDomains, composite, volScore, LEVELS, COUNTRIES };
+});
+
+</script>
+<script>
+/* Global Risk Monitor — fetching and rendering. Requires Leaflet (L) and core.js (RiskCore). */
+{
+  const C = window.RiskCore;
+  const $ = (s) => document.querySelector(s);
+  const esc = C.esc;
+  const REFRESH_MS = 5 * 60 * 1000, GDELT_MS = 15 * 60 * 1000, GDELT_GAP = 6000;
+
+  const DOMAINS = [
+    { key: 'disaster', name: '自然災害', color: 'var(--c-disaster)' },
+    { key: 'conflict', name: '戦争・紛争', color: 'var(--c-conflict)' },
+    { key: 'food', name: '食糧危機', color: 'var(--c-food)' },
+    { key: 'economy', name: '経済・市場', color: 'var(--c-economy)' },
+    { key: 'space', name: '宇宙天気', color: 'var(--c-space)' },
+    { key: 'humanitarian', name: '人道・感染症', color: 'var(--c-humanitarian)' },
+  ];
+  const CATS = [
+    { key: 'disaster', name: '災害', color: '#f08a24' },
+    { key: 'conflict', name: '紛争', color: '#ff3b4e' },
+    { key: 'food', name: '食糧', color: '#e6c229' },
+    { key: 'humanitarian', name: '人道・感染症', color: '#a970ff' },
+  ];
+  const catColor = (k) => (CATS.find((c) => c.key === k) || CATS[0]).color;
+  const LEVEL_VAR = ['var(--l0)', 'var(--l1)', 'var(--l2)', 'var(--l3)', 'var(--l4)'];
+  const levelOf = (s) => (s == null ? null : s < 20 ? 0 : s < 40 ? 1 : s < 60 ? 2 : s < 80 ? 3 : 4);
+
+  const SOURCES = [
+    { key: 'usgs', name: 'USGS', desc: '地震 M4.5以上（24時間）', url: 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson' },
+    { key: 'gdacs', name: 'GDACS', desc: '国連・EU 災害警報（台風・洪水・干ばつ等）', url: 'https://www.gdacs.org/gdacsapi/api/events/geteventlist/MAP' },
+    { key: 'eonet', name: 'NASA EONET', desc: '山火事・火山・暴風雨（14日）', url: 'https://eonet.gsfc.nasa.gov/api/v3/events?status=open&days=14&limit=400' },
+    { key: 'rw', name: 'ReliefWeb', desc: '人道危機・疫病（国連OCHA）' },
+    { key: 'kp', name: 'NOAA SWPC', desc: '地磁気 Kp 指数', url: 'https://services.swpc.noaa.gov/json/planetary_k_index_1m.json' },
+    { key: 'fx', name: 'Frankfurter', desc: '為替（欧州中銀 参照レート）' },
+    { key: 'cg', name: 'CoinGecko', desc: '暗号資産価格', url: 'https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum&vs_currencies=usd,jpy&include_24hr_change=true' },
+    { key: 'g-conflict', name: 'GDELT', desc: '紛争ニュース（24時間）' },
+    { key: 'g-trend', name: 'GDELT', desc: '報道量の推移（紛争・食糧・経済・感染症）' },
+  ];
+  const GQ = {
+    conflict: '(airstrike OR missile OR shelling OR "drone strike" OR "armed clashes" OR invasion OR "military offensive")',
+    food: '(famine OR "food crisis" OR "food shortage" OR "food insecurity" OR "food prices")',
+    economy: '(recession OR "market crash" OR "bank run" OR "debt crisis" OR "stock sell-off" OR default)',
+    health: '(outbreak OR epidemic OR pandemic OR cholera OR "bird flu" OR mpox OR ebola)',
+  };
+  const TRENDS = [
+    { key: 'conflict', name: '紛争', color: '#ff3b4e' }, { key: 'food', name: '食糧危機', color: '#e6c229' },
+    { key: 'economy', name: '経済危機', color: '#4fd1a5' }, { key: 'health', name: '感染症', color: '#a970ff' },
+  ];
+  const TV = [
+    ['FOREXCOM:SPXUSD', 'S&P500'], ['TVC:VIX', 'VIX（恐怖指数）'], ['TVC:NI225', '日経平均'], ['TVC:USOIL', 'WTI原油'],
+    ['TVC:GOLD', '金'], ['TVC:US10Y', '米10年債利回り'], ['FX_IDC:USDJPY', 'ドル円'], ['BITSTAMP:BTCUSD', 'ビットコイン'],
+  ];
+
+  const S = { evs: {}, kp: null, kpSeries: [], ratios: {}, series: {}, markets: {}, fx: null, cg: null,
+    status: {}, prevLevel: null, cats: new Set(CATS.map((c) => c.key)), lastGdelt: 0 };
+  const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* ignore */ } } };
+
+  /* ---------- fetching ---------- */
+  async function getJSON(url, ms = 25000) {
+    const ac = new AbortController(), t = setTimeout(() => ac.abort(), ms);
+    try {
+      const r = await fetch(url, { signal: ac.signal });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return await r.json();
+    } finally { clearTimeout(t); }
+  }
+  function setStatus(key, state, count, msg) {
+    S.status[key] = { state, count, msg: msg || '', at: state === 'wait' ? (S.status[key] || {}).at : Date.now() };
+    schedule();
+  }
+  async function run(key, fn) {
+    setStatus(key, 'wait', (S.status[key] || {}).count);
+    try { const n = await fn(); setStatus(key, 'ok', n); }
+    catch (e) { setStatus(key, 'err', null, e.name === 'AbortError' ? 'タイムアウト' : (e.message || '取得失敗')); }
+  }
+  const src = (k) => SOURCES.find((s) => s.key === k);
+
+  const loaders = {
+    usgs: async () => (S.evs.usgs = C.parseUSGS(await getJSON(src('usgs').url))).length,
+    gdacs: async () => (S.evs.gdacs = C.parseGDACS(await getJSON(src('gdacs').url))).length,
+    eonet: async () => (S.evs.eonet = C.parseEONET(await getJSON(src('eonet').url))).length,
+    rw: async () => {
+      const app = encodeURIComponent(store.get('rw-appname') || 'global-risk-monitor');
+      const f = ['name', 'status', 'primary_type', 'primary_country', 'date', 'url'].map((x) => 'fields[include][]=' + x).join('&');
+      const q = `appname=${app}&preset=latest&limit=60&${f}&filter[field]=status&filter[value][]=alert&filter[value][]=ongoing&filter[operator]=OR`;
+      let j;
+      try { j = await getJSON('https://api.reliefweb.int/v2/disasters?' + q); }
+      catch (e) { j = await getJSON('https://api.reliefweb.int/v1/disasters?' + q); }
+      return (S.evs.rw = C.parseReliefWeb(j)).length;
+    },
+    kp: async () => { const r = C.parseKp(await getJSON(src('kp').url)); S.kp = r.kp; S.kpSeries = r.series.slice(-180); return r.series.length; },
+    fx: async () => {
+      const d = new Date(Date.now() - 40 * 864e5), from = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const path = `/${from}..?base=USD&symbols=JPY,EUR,CNY`;
+      let j;
+      try { j = await getJSON('https://api.frankfurter.dev/v1' + path); }
+      catch (e) { j = await getJSON('https://api.frankfurter.app' + path); }
+      const days = Object.keys(j.rates || {}).sort();
+      const jpy = days.map((k) => j.rates[k].JPY).filter((v) => typeof v === 'number');
+      const eur = days.map((k) => j.rates[k].EUR).filter((v) => typeof v === 'number');
+      const chg = (a) => (a.length > 1 ? ((a[a.length - 1] / a[a.length - 2]) - 1) * 100 : null);
+      S.fx = { jpy, eur, date: days[days.length - 1] };
+      S.markets.jpyChg = chg(jpy);
+      return days.length;
+    },
+    cg: async () => {
+      const j = await getJSON(src('cg').url);
+      S.cg = j; S.markets.btcChg = j.bitcoin ? j.bitcoin.usd_24h_change : null;
+      return Object.keys(j).length;
+    },
+  };
+
+  const gdeltURL = (q, mode, span, extra = '') =>
+    `https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(q + ' sourcelang:english')}&mode=${mode}&timespan=${span}&format=json${extra}`;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  let gdeltBusy = false;
+  async function loadGdelt() {
+    if (gdeltBusy) return;
+    gdeltBusy = true; S.lastGdelt = Date.now();
+    await run('g-conflict', async () => {
+      S.evs.gdelt = C.parseGDELTArticles(await getJSON(gdeltURL(GQ.conflict, 'artlist', '24h', '&maxrecords=150&sort=datedesc')), 'conflict');
+      return S.evs.gdelt.length;
+    });
+    let ok = 0, fails = [];
+    setStatus('g-trend', 'wait', null);
+    for (const t of TRENDS) {
+      await sleep(GDELT_GAP);
+      try {
+        const r = C.parseGDELTTimeline(await getJSON(gdeltURL(GQ[t.key], 'timelinevolraw', '7d')));
+        S.ratios[t.key] = r.ratio; S.series[t.key] = r.series; ok++;
+      } catch (e) { fails.push(t.name); }
+      schedule();
+    }
+    setStatus('g-trend', ok ? 'ok' : 'err', ok, fails.length ? '失敗: ' + fails.join('・') : '');
+    gdeltBusy = false;
+  }
+
+  async function refreshAll(force) {
+    $('#last-upd').textContent = '更新中…';
+    const jobs = Object.keys(loaders).map((k) => run(k, loaders[k]));
+    if (force ? Date.now() - S.lastGdelt > 120000 : Date.now() - S.lastGdelt >= GDELT_MS - 1000) loadGdelt();
+    await Promise.all(jobs);
+    $('#last-upd').textContent = fmtTime(Date.now());
+  }
+
+  /* ---------- formatting ---------- */
+  const fmtTime = (t) => new Date(t).toLocaleTimeString('ja-JP', { timeZone: 'Asia/Tokyo', hour12: false });
+  const fmtFull = (t) => new Date(t).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', hour12: false });
+  function ago(t) {
+    if (!t) return '';
+    const m = Math.round((Date.now() - t) / 60000);
+    if (m < 1) return 'たった今'; if (m < 60) return m + '分前';
+    const h = Math.round(m / 60); if (h < 48) return h + '時間前';
+    return Math.round(h / 24) + '日前';
+  }
+  const nearJapan = (e) => e.lat != null && e.lat > 20 && e.lat < 46 && e.lon > 122 && e.lon < 154;
+  const fmtPct = (v) => (v == null ? '—' : (v >= 0 ? '+' : '') + v.toFixed(2) + '%');
+  const fmtNum = (v, d = 2) => (v == null ? '—' : v.toLocaleString('ja-JP', { maximumFractionDigits: d, minimumFractionDigits: d }));
+  const ratioTxt = (r) => (r == null ? '—' : '×' + r.toFixed(2));
+
+  /* ---------- render ---------- */
+  let pending = false;
+  function schedule() { if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; render(); }); } }
+  const allEvents = () => Object.values(S.evs).flat();
+
+  function render() {
+    const events = allEvents();
+    const scores = C.scoreDomains({ events, kp: S.kp, ratios: S.ratios, markets: S.markets });
+    const comp = C.composite(scores);
+    S.comp = comp;
+    drawGauge(comp);
+    renderDomains(scores, events);
+    renderMap(events);
+    renderFeed(events);
+    renderTiles();
+    renderTrends();
+    renderStatus();
+    if (comp.score != null) {
+      if (S.prevLevel != null && comp.level > S.prevLevel) { const t = $('#top'); t.classList.remove('alarm'); void t.offsetWidth; t.classList.add('alarm'); }
+      S.prevLevel = comp.level;
+      document.title = `［${comp.label} ${comp.score}］世界リスク監視`;
+    }
+  }
+
+  const gaugeSvg = $('#gauge');
+  function drawGauge(comp) {
+    const W = gaugeSvg.clientWidth, H = gaugeSvg.clientHeight;
+    if (!W || !H) return;
+    const cx = W / 2, cy = H * 0.78, r = Math.max(40, Math.min((W / 2 - (W > 300 ? 42 : 16)) / 1.08, H * 0.7)), sw = Math.max(14, r * 0.16);
+    const pt = (deg, rr) => [cx + rr * Math.cos((deg * Math.PI) / 180), cy - rr * Math.sin((deg * Math.PI) / 180)];
+    let segs = '';
+    for (let i = 0; i < 5; i++) {
+      const a0 = 180 - i * 36 - 1, a1 = 180 - (i + 1) * 36 + 1;
+      const [x0, y0] = pt(a0, r), [x1, y1] = pt(a1, r);
+      const on = comp.score != null && i <= comp.level;
+      segs += `<path d="M${x0} ${y0} A${r} ${r} 0 0 1 ${x1} ${y1}" stroke="${LEVEL_VAR[i]}" stroke-width="${sw}" fill="none" opacity="${on ? 1 : 0.22}"/>`;
+      const [lx, ly] = pt(180 - i * 36 - 18, r + sw * 0.5 + 12);
+      if (W > 300) segs += `<text x="${lx}" y="${ly}" fill="var(--mute)" font-size="12" text-anchor="middle">${C.LEVELS[i]}</text>`;
+    }
+    let needle = '', label = '';
+    if (comp.score != null) {
+      // pointer: a short marker crossing the arc, so it never covers the score in the middle
+      const a = 180 - comp.score * 1.8, [x0, y0] = pt(a, r - sw * 1.3), [x1, y1] = pt(a, r + sw * 0.75);
+      needle = `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="var(--ink)" stroke-width="5" stroke-linecap="round"/>`;
+      label = `<text x="${cx}" y="${cy - r * 0.12}" text-anchor="middle" fill="${LEVEL_VAR[comp.level]}" font-family="Chakra Petch" font-weight="700" font-size="${Math.round(r * 0.5)}">${comp.score}</text>`;
+    }
+    const lvl = comp.score == null ? '取得中' : comp.label;
+    gaugeSvg.innerHTML = segs + label + needle +
+      `<text x="${cx}" y="${Math.min(H - 6, cy + 30)}" text-anchor="middle" fill="var(--ink)" font-weight="700" font-size="18">総合リスク：${esc(lvl)}</text>`;
+  }
+  new ResizeObserver(() => drawGauge(S.comp || { score: null })).observe(gaugeSvg);
+
+  function renderDomains(sc, events) {
+    const cnt = (f) => events.filter(f).length;
+    const why = {
+      disaster: `赤警報 ${cnt((e) => e.src === 'GDACS' && e.sev >= 0.9)}件・M6以上 ${cnt((e) => e.src === 'USGS' && e.sev >= 0.57)}件・総数 ${cnt((e) => e.cat === 'disaster')}件`,
+      conflict: `位置特定ニュース ${cnt((e) => e.cat === 'conflict' && e.lat != null)}件・報道量 ${ratioTxt(S.ratios.conflict)}`,
+      food: `干ばつ等 ${cnt((e) => e.cat === 'food')}件・報道量 ${ratioTxt(S.ratios.food)}`,
+      economy: `BTC ${fmtPct(S.markets.btcChg)}・ドル円 ${fmtPct(S.markets.jpyChg)}・報道量 ${ratioTxt(S.ratios.economy)}`,
+      space: S.kp == null ? 'Kp 指数 取得中' : `Kp ${S.kp.toFixed(1)}${S.kp >= 5 ? '（磁気嵐）' : S.kp >= 4 ? '（やや活発）' : '（静穏）'}`,
+      humanitarian: `疫病・複合危機 ${cnt((e) => e.cat === 'humanitarian')}件・報道量 ${ratioTxt(S.ratios.health)}`,
+    };
+    $('#domains').innerHTML = DOMAINS.map((d) => {
+      const v = sc[d.key], l = levelOf(v);
+      return `<div class="domain"><div class="hd"><span class="name">${d.name}</span><span class="lvl" style="color:${l == null ? 'var(--mute)' : LEVEL_VAR[l]}">${l == null ? '—' : C.LEVELS[l]}</span></div>
+        <div class="val" style="color:${l == null ? 'var(--mute)' : LEVEL_VAR[l]}">${v == null ? '—' : v}</div>
+        <div class="bar"><i style="width:${v || 0}%;background:${d.color}"></i></div><p class="why">${esc(why[d.key])}</p></div>`;
+    }).join('');
+    const top = DOMAINS.filter((d) => sc[d.key] != null).sort((a, b) => sc[b.key] - sc[a.key])[0];
+    if (top) $('#gauge-note').textContent = `最も高い分野：${top.name}（${sc[top.key]}）。${why[top.key]}`;
+  }
+
+  /* map */
+  const map = L.map('map', { worldCopyJump: true, minZoom: 2, zoomControl: true }).setView([20, 20], 2);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    attribution: '&copy; OpenStreetMap contributors &copy; CARTO', subdomains: 'abcd', maxZoom: 10 }).addTo(map);
+  const layer = L.layerGroup().addTo(map);
+  const markers = new Map();
+  let mapSig = '';
+  function popupHtml(e) {
+    return `<b>${esc(e.title)}</b><br><span class="muted">${esc(e.src)}・${esc(e.kind)}${e.place ? '・' + esc(e.placeJp || e.place) : ''}</span><br>${esc(fmtFull(e.time))}` +
+      (e.url ? `<br><a href="${esc(e.url)}" target="_blank" rel="noopener">詳細を見る</a>` : '');
+  }
+  function renderMap(events) {
+    const vis = events.filter((e) => e.lat != null && e.lon != null && S.cats.has(e.cat));
+    const sig = vis.length + ':' + vis.map((e) => e.id).join('|').length + [...S.cats].join();
+    if (sig === mapSig) return;
+    mapSig = sig; layer.clearLayers(); markers.clear();
+    vis.sort((a, b) => a.sev - b.sev);
+    for (const e of vis) {
+      const col = catColor(e.cat);
+      const m = L.circleMarker([e.lat, e.lon], { radius: 3 + e.sev * 11, color: col, weight: 1, fillColor: col, fillOpacity: 0.35 + e.sev * 0.45 })
+        .bindPopup(popupHtml(e));
+      m.addTo(layer); markers.set(e.id, m);
+      if (e.sev >= 0.7) {
+        const sz = Math.round(18 + e.sev * 30);
+        L.marker([e.lat, e.lon], { interactive: false, keyboard: false,
+          icon: L.divIcon({ className: '', iconSize: [sz, sz], html: `<div class="pulse-ring" style="width:${sz}px;height:${sz}px;color:${col}"></div>` }) }).addTo(layer);
+      }
+    }
+  }
+  $('#layer-chips').innerHTML = CATS.map((c) => `<button type="button" class="chip" data-cat="${c.key}" aria-pressed="true"><span class="dot" style="background:${c.color}"></span>${c.name}</button>`).join('');
+  $('#layer-chips').addEventListener('click', (ev) => {
+    const b = ev.target.closest('.chip'); if (!b) return;
+    const k = b.dataset.cat;
+    if (S.cats.has(k)) S.cats.delete(k); else S.cats.add(k);
+    b.setAttribute('aria-pressed', S.cats.has(k)); schedule();
+  });
+  $('#legend').innerHTML = '<span>円の大きさ・濃さ＝深刻度</span><span>波紋＝重大（深刻度0.7以上）</span><span>紛争ニュースは見出しの国名から推定した概略位置</span>';
+
+  /* feed */
+  function renderFeed(events) {
+    const q = $('#feed-q').value.trim().toLowerCase(), jp = $('#jp-only').checked;
+    const list = events.filter((e) => S.cats.has(e.cat) && (!jp || nearJapan(e) || /japan|日本/i.test(e.place + e.title)) &&
+      (!q || (e.title + ' ' + e.place + ' ' + (e.placeJp || '') + ' ' + e.kind).toLowerCase().includes(q)))
+      .sort((a, b) => b.time - a.time).slice(0, 250);
+    $('#feed-count').textContent = `${list.length}件`;
+    $('#feed').innerHTML = list.length ? list.map((e) => `<li tabindex="0" data-id="${esc(e.id)}"><span class="dot" style="background:${catColor(e.cat)}"></span><div>
+      <div class="t">${e.sev >= 0.7 ? '<span class="badge">重大</span> ' : ''}${nearJapan(e) ? '<span class="badge jp">日本周辺</span> ' : ''}${esc(e.title)}</div>
+      <div class="m"><span>${esc(ago(e.time))}</span><span>${esc(e.src)}</span>${e.place ? `<span>${esc(e.placeJp || e.place)}</span>` : ''}${e.url ? `<a href="${esc(e.url)}" target="_blank" rel="noopener">出典</a>` : ''}${e.lat == null ? '<span>位置不明</span>' : ''}</div></div></li>`).join('')
+      : '<li class="empty">該当するイベントはまだありません。データ取得中か、絞り込み条件に一致するものがありません。</li>';
+  }
+  function focusEvent(id) {
+    const m = markers.get(id); if (!m) return;
+    map.flyTo(m.getLatLng(), Math.max(map.getZoom(), 5), { duration: 0.8 }); m.openPopup();
+    if (window.innerWidth < 900) $('#map').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  $('#feed').addEventListener('click', (ev) => { if (ev.target.closest('a')) return; const li = ev.target.closest('li[data-id]'); if (li) focusEvent(li.dataset.id); });
+  $('#feed').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { const li = ev.target.closest('li[data-id]'); if (li) focusEvent(li.dataset.id); } });
+  $('#feed-q').addEventListener('input', schedule);
+  $('#jp-only').addEventListener('change', schedule);
+
+  /* tiles & trends */
+  function spark(series, color, h = 36) {
+    if (!series || series.length < 2) return '<div class="spark muted small">—</div>';
+    const w = 200, min = Math.min(...series), max = Math.max(...series), span = max - min || 1;
+    const pts = series.map((v, i) => `${((i / (series.length - 1)) * w).toFixed(1)},${(h - 2 - ((v - min) / span) * (h - 4)).toFixed(1)}`).join(' ');
+    return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" width="100%" height="${h}"><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`;
+  }
+  function tile(lab, v, ch, series, color) {
+    const cls = ch == null ? '' : ch >= 0 ? 'up' : 'dn';
+    return `<div class="tile"><div class="lab">${lab}</div><div class="v">${v}</div><div class="ch ${cls}">${ch == null ? '&nbsp;' : esc(fmtPct(ch))}</div>${spark(series, color)}</div>`;
+  }
+  function renderTiles() {
+    const fx = S.fx, cg = S.cg || {};
+    const last = (a) => (a && a.length ? a[a.length - 1] : null);
+    $('#tiles').innerHTML =
+      tile('ドル円（ECB参照）', fmtNum(last(fx && fx.jpy)), S.markets.jpyChg, fx && fx.jpy.slice(-30), '#3fb8ff') +
+      tile('ユーロ/ドル', fx && last(fx.eur) ? fmtNum(1 / last(fx.eur), 4) : '—', fx && fx.eur.length > 1 ? ((fx.eur[fx.eur.length - 2] / last(fx.eur)) - 1) * 100 : null, fx && fx.eur.slice(-30).map((v) => 1 / v), '#4fd1a5') +
+      tile('ビットコイン（円）', cg.bitcoin ? '¥' + fmtNum(cg.bitcoin.jpy, 0) : '—', cg.bitcoin ? cg.bitcoin.usd_24h_change : null, null, '#f08a24') +
+      tile('地磁気 Kp 指数', S.kp == null ? '—' : S.kp.toFixed(2), null, S.kpSeries, '#3fb8ff');
+  }
+  function renderTrends() {
+    $('#trend-grid').innerHTML = TRENDS.map((t) => {
+      const r = S.ratios[t.key], s = S.series[t.key];
+      const note = r == null ? '取得中' : r >= 1.5 ? '急増' : r >= 1.15 ? '増加' : r <= 0.85 ? '減少' : '横ばい';
+      return `<div class="trend"><div class="hd" style="display:flex;justify-content:space-between;gap:8px"><b>${t.name}</b><span class="num" style="color:${r != null && r >= 1.15 ? 'var(--l3)' : 'var(--mute)'}">${esc(ratioTxt(r))} ${note}</span></div>
+        <div class="fig">${spark(s, t.color, 90)}</div></div>`;
+    }).join('');
+  }
+  function renderStatus() {
+    $('#status-table tbody').innerHTML = SOURCES.map((s) => {
+      const st = S.status[s.key] || { state: 'wait' };
+      const lab = st.state === 'ok' ? '<span class="st-ok">正常</span>' : st.state === 'err' ? `<span class="st-err">エラー</span> <span class="muted small">${esc(st.msg)}</span>` : '<span class="st-wait">取得中…</span>';
+      return `<tr><td>${esc(s.name)}</td><td>${esc(s.desc)}</td><td>${lab}</td><td class="num">${st.count == null ? '—' : st.count}</td><td>${st.at ? esc(fmtTime(st.at)) : '—'}</td></tr>`;
+    }).join('');
+  }
+
+  /* TradingView widgets */
+  $('#tv-grid').innerHTML = TV.map(([sym, name]) => `<div class="tv" data-sym="${sym}" aria-label="${name}"></div>`).join('');
+  document.querySelectorAll('.tv').forEach((box) => {
+    const c = document.createElement('div'); c.className = 'tradingview-widget-container'; c.style.height = '100%';
+    const w = document.createElement('div'); w.className = 'tradingview-widget-container__widget'; c.appendChild(w);
+    const s = document.createElement('script');
+    s.src = 'https://s3.tradingview.com/external-embedding/embed-widget-mini-symbol-overview.js'; s.async = true;
+    s.textContent = JSON.stringify({ symbol: box.dataset.sym, width: '100%', height: '100%', locale: 'ja', dateRange: '1M',
+      colorTheme: document.documentElement.dataset.theme === 'light' ? 'light' : 'dark', isTransparent: true, autosize: true, largeChartUrl: '' });
+    c.appendChild(s); box.appendChild(c);
+  });
+
+  /* settings, clocks, loop */
+  const rwIn = $('#rw-appname');
+  rwIn.value = store.get('rw-appname') || '';
+  rwIn.addEventListener('change', () => { store.set('rw-appname', rwIn.value.trim()); run('rw', loaders.rw); });
+  function tick() {
+    const n = new Date();
+    $('#clk-jst').textContent = n.toLocaleTimeString('ja-JP', { timeZone: 'Asia/Tokyo', hour12: false });
+    $('#clk-utc').textContent = n.toLocaleTimeString('ja-JP', { timeZone: 'UTC', hour12: false });
+  }
+  tick(); setInterval(tick, 1000);
+  $('#btn-refresh').addEventListener('click', () => refreshAll(true));
+  render();
+  refreshAll(true);
+  setInterval(() => refreshAll(false), REFRESH_MS);
+}
+
+</script>
+</body>
+</html>
