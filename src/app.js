@@ -1,4 +1,4 @@
-/* Global Risk Monitor — fetching and rendering. Requires Leaflet (L) and core.js (RiskCore). */
+/* World Risk Sentinel — fetching and rendering. Requires Leaflet (L) and core.js (RiskCore). */
 {
   const C = window.RiskCore;
   const $ = (s) => document.querySelector(s);
@@ -177,7 +177,7 @@
     if (comp.score != null) {
       if (S.prevLevel != null && comp.level > S.prevLevel) { const t = $('#top'); t.classList.remove('alarm'); void t.offsetWidth; t.classList.add('alarm'); }
       S.prevLevel = comp.level;
-      document.title = `［${comp.label} ${comp.score}］世界リスク監視`;
+      document.title = `［${comp.label} ${comp.score}］World Risk Sentinel`;
     }
   }
 

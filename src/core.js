@@ -1,4 +1,4 @@
-/* Global Risk Monitor — pure parsers and scoring (no DOM, no network). */
+/* World Risk Sentinel — pure parsers and scoring (no DOM, no network). */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.RiskCore = factory();
